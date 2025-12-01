@@ -1,26 +1,31 @@
 import SwiftUI
+import Combine
 
 struct PageViewMode: View {
     @ObservedObject var sessionManager: SessionManager
+    // CHANGED: Removed @ObservedObject to prevent updates on 'progress' change
+    let playbackVM: ArtPlaybackViewModel
+
     let chunk: AudioChunk
-    let currentWordIndex: Int
     let activeColor: Color
     
-    // Observe AudioService for dynamic button text
-    @ObservedObject private var audioService = AudioService.shared
+    // Local State to drive UI updates only when relevant data changes
+    @State private var activeWordIndex: Int = 0
+    @State private var isPlaying: Bool = false
     
-    init(sessionManager: SessionManager, chunk: AudioChunk, currentWordIndex: Int, activeColor: Color = Theme.accent) {
+    init(sessionManager: SessionManager, playbackVM: ArtPlaybackViewModel, chunk: AudioChunk, activeColor: Color = Theme.accent) {
         self.sessionManager = sessionManager
+        self.playbackVM = playbackVM
         self.chunk = chunk
-        self.currentWordIndex = currentWordIndex
         self.activeColor = activeColor
     }
     
     var activePage: ChunkPage? {
         let pages = chunk.computedPages
+        let idx = activeWordIndex
         return pages.first { page in
             if let first = page.words?.first?.index, let last = page.words?.last?.index {
-                return currentWordIndex >= first && currentWordIndex <= last
+                return idx >= first && idx <= last
             }
             return false
         }
@@ -36,6 +41,7 @@ struct PageViewMode: View {
                         ScrollView(showsIndicators: false) {
                             if let pageWords = activePage?.words {
                                 if #available(iOS 16.0, *) {
+                                    // CENTERED: Per requirements, playback mode text must be centered.
                                     FlowLayout(alignment: .center, spacing: 8) {
                                         ForEach(pageWords, id: \.index) { wordObj in
                                             wordView(for: wordObj)
@@ -65,7 +71,6 @@ struct PageViewMode: View {
                 Spacer().frame(height: 30)
                 
                 // AUDIO CONTROL (Single Gold Button)
-                // Replaced AudioControlsView with the specific Play/Pause button style
                 Button(action: {
                     sessionManager.togglePlayback()
                 }) {
@@ -82,23 +87,39 @@ struct PageViewMode: View {
                             .stroke(Theme.accentBorderGold, lineWidth: 2)
                         
                         HStack(spacing: 6) {
-                            Text(audioService.isPlaying ? "Pause Audio" : "Play Audio")
+                            Text(isPlaying ? "Pause Audio" : "Play Audio")
                                 .fontWeight(.bold)
                                 .foregroundColor(Theme.buttonText)
                             
-                            Image(systemName: audioService.isPlaying ? "pause.fill" : "play.fill")
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                                 .font(.caption)
                                 .foregroundColor(Theme.buttonText)
                         }
                     }
                     .frame(height: 50)
-                    // Match FullChunkDisplayView: 75% Width
                     .frame(width: geometry.size.width * 0.75)
                 }
                 .padding(.bottom, 0)
                 
                 Spacer()
             }
+            .frame(width: geometry.size.width)
+        }
+        // OPTIMIZATION: Manually subscribe to only the properties we need
+        .onReceive(playbackVM.$activeWordIndex) { newIndex in
+            if self.activeWordIndex != newIndex {
+                self.activeWordIndex = newIndex
+            }
+        }
+        .onReceive(playbackVM.$isPlaying) { newStatus in
+            if self.isPlaying != newStatus {
+                self.isPlaying = newStatus
+            }
+        }
+        // Initialize state
+        .onAppear {
+            self.activeWordIndex = playbackVM.activeWordIndex
+            self.isPlaying = playbackVM.isPlaying
         }
     }
     
@@ -106,7 +127,7 @@ struct PageViewMode: View {
     
     @ViewBuilder
     private func wordView(for wordObj: PageWord) -> some View {
-        let state = getWordState(wordIndex: wordObj.index, currentIndex: currentWordIndex)
+        let state = getWordState(wordIndex: wordObj.index, currentIndex: activeWordIndex)
         
         Text(wordObj.word)
             .font(.system(size: 32, weight: .bold))

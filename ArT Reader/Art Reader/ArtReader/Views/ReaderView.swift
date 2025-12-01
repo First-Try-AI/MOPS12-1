@@ -3,28 +3,24 @@ import SwiftUI
 struct ReaderView: View {
     @ObservedObject var sessionManager: SessionManager
     
-    // NOTE: We still observe audioService for Play/Pause state and Progress in the header.
-    @ObservedObject private var audioService = AudioService.shared
+    // Removed direct observation of AudioService to prevent excessive redraws
+    // @ObservedObject private var audioService = AudioService.shared
     
     var body: some View {
         ZStack {
             // LAYER 1: Header (and Progress)
-            // Sits at zIndex(3) so it is physically on top, but we scope the
-            // dimming/taps ONLY to the header content, not the empty space below.
             VStack(spacing: 0) {
                 
                 // HEADER CONTENT WRAPPER
                 VStack(spacing: 0) {
-                    // CHANGED: Set to .inactive per latest UX requirement
-                    // Recedes to "Ghost Mode" during playback/reading
                     AppHeaderView(state: .inactive)
                     
                     if let response = sessionManager.currentResponse {
                         ProgressHeaderView(
+                            playbackVM: sessionManager.playbackViewModel,
                             totalChunks: response.chunks.count,
                             currentChunkIndex: $sessionManager.currentChunkIndex,
-                            isPlaying: audioService.isPlaying,
-                            progress: audioService.progress,
+                            // Removed isPlaying arg
                             isInPlaybackMode: sessionManager.state == .listening,
                             onHeaderTap: handleHeaderTap
                         )
@@ -32,29 +28,23 @@ struct ReaderView: View {
                         .padding(.bottom, 10)
                     }
                 }
-                // 1. Capture taps specifically on the header area
                 .contentShape(Rectangle())
                 .onTapGesture {
                     handleHeaderTap()
                 }
                 // 2. Visual Dimming (Scoped ONLY to this block)
                 .overlay(
-                    Group {
-                        if sessionManager.state == .listening {
-                            Color.black.opacity(audioService.isPlaying ? 0.85 : 0.75)
-                                .allowsHitTesting(false)
-                                .animation(.easeInOut(duration: 0.3), value: audioService.isPlaying)
-                        }
-                    }
+                    HeaderDimmingOverlay(
+                        playbackVM: sessionManager.playbackViewModel,
+                        sessionState: sessionManager.state
+                    )
                 )
                 
-                // Pushes the header block to the top.
                 Spacer()
             }
             .zIndex(3)
             
             // LAYER 2: Dimming Layer (Background Context)
-            // Sits behind the text (zIndex 1 vs 2), creating the immersive effect.
             if sessionManager.state == .listening {
                 Color.black.opacity(0.85)
                     .ignoresSafeArea()
@@ -73,8 +63,8 @@ struct ReaderView: View {
                             // Immersive Mode
                             PageViewMode(
                                 sessionManager: sessionManager,
+                                playbackVM: sessionManager.playbackViewModel,
                                 chunk: chunk,
-                                currentWordIndex: sessionManager.activeWordIndex,
                                 activeColor: currentHighlightColor
                             )
                             .transition(.opacity.animation(.easeInOut))
@@ -128,7 +118,8 @@ struct ReaderView: View {
             impactMed.impactOccurred()
             
             sessionManager.state = .reading
-            audioService.pause()
+            // Access audioService via sessionManager or directly (singleton) without observing
+            sessionManager.audioService.pause()
         }
     }
     
@@ -148,6 +139,22 @@ struct ReaderView: View {
         case 2: return Theme.highlightBlue
         case 3: return Theme.highlightWhite
         default: return Theme.accent
+        }
+    }
+}
+
+// Subview to isolate high-frequency updates for opacity animation
+struct HeaderDimmingOverlay: View {
+    @ObservedObject var playbackVM: ArtPlaybackViewModel
+    let sessionState: SessionState
+
+    var body: some View {
+        Group {
+            if sessionState == .listening {
+                Color.black.opacity(playbackVM.isPlaying ? 0.85 : 0.75)
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.3), value: playbackVM.isPlaying)
+            }
         }
     }
 }
