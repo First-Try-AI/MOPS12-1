@@ -20,11 +20,12 @@ struct ReaderView: View {
                     AppHeaderView(state: .inactive)
                     
                     if let response = sessionManager.currentResponse {
+                        // Pass the VM to ProgressHeaderView so it observes updates
                         ProgressHeaderView(
+                            playbackVM: sessionManager.playbackViewModel,
                             totalChunks: response.chunks.count,
                             currentChunkIndex: $sessionManager.currentChunkIndex,
                             isPlaying: audioService.isPlaying,
-                            progress: audioService.progress,
                             isInPlaybackMode: sessionManager.state == .listening,
                             onHeaderTap: handleHeaderTap
                         )
@@ -73,8 +74,8 @@ struct ReaderView: View {
                             // Immersive Mode
                             PageViewMode(
                                 sessionManager: sessionManager,
+                                playbackVM: sessionManager.playbackViewModel,
                                 chunk: chunk,
-                                currentWordIndex: sessionManager.activeWordIndex,
                                 activeColor: currentHighlightColor
                             )
                             .transition(.opacity.animation(.easeInOut))
