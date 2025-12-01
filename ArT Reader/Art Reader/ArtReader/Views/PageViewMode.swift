@@ -2,25 +2,27 @@ import SwiftUI
 
 struct PageViewMode: View {
     @ObservedObject var sessionManager: SessionManager
+    @ObservedObject var playbackVM: PlaybackViewModel
+
     let chunk: AudioChunk
-    let currentWordIndex: Int
     let activeColor: Color
     
     // Observe AudioService for dynamic button text
     @ObservedObject private var audioService = AudioService.shared
     
-    init(sessionManager: SessionManager, chunk: AudioChunk, currentWordIndex: Int, activeColor: Color = Theme.accent) {
+    init(sessionManager: SessionManager, playbackVM: PlaybackViewModel, chunk: AudioChunk, activeColor: Color = Theme.accent) {
         self.sessionManager = sessionManager
+        self.playbackVM = playbackVM
         self.chunk = chunk
-        self.currentWordIndex = currentWordIndex
         self.activeColor = activeColor
     }
     
     var activePage: ChunkPage? {
         let pages = chunk.computedPages
+        let idx = playbackVM.activeWordIndex
         return pages.first { page in
             if let first = page.words?.first?.index, let last = page.words?.last?.index {
-                return currentWordIndex >= first && currentWordIndex <= last
+                return idx >= first && idx <= last
             }
             return false
         }
@@ -36,11 +38,17 @@ struct PageViewMode: View {
                         ScrollView(showsIndicators: false) {
                             if let pageWords = activePage?.words {
                                 if #available(iOS 16.0, *) {
-                                    FlowLayout(alignment: .center, spacing: 8) {
+                                    // CHANGED: Alignment .leading to match Reading Mode text anchor.
+                                    // Using .center causes a visual "shift" when switching modes.
+                                    FlowLayout(alignment: .leading, spacing: 8) {
                                         ForEach(pageWords, id: \.index) { wordObj in
                                             wordView(for: wordObj)
                                         }
                                     }
+                                    // CHANGED: Padding adjustment
+                                    // Outer Container has 20. Inner Flow has 20. Total = 40.
+                                    // This matches FullChunkDisplayView (Card 20 + Text Inset 20 = 40).
+                                    // We keep it to ensure the text starts at the same visual X coordinate.
                                     .padding(.horizontal, 20)
                                     .padding(.vertical, 50)
                                     .id("MainFlowField")
@@ -106,7 +114,7 @@ struct PageViewMode: View {
     
     @ViewBuilder
     private func wordView(for wordObj: PageWord) -> some View {
-        let state = getWordState(wordIndex: wordObj.index, currentIndex: currentWordIndex)
+        let state = getWordState(wordIndex: wordObj.index, currentIndex: playbackVM.activeWordIndex)
         
         Text(wordObj.word)
             .font(.system(size: 32, weight: .bold))
